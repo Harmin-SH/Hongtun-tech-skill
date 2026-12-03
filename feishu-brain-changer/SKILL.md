@@ -1,13 +1,23 @@
 ---
 name: feishu-brain-changer
-description: 在豆包工作与 Codex 连接鸿豚云端飞书，按员工本人权限读工作资料、编辑新版云文档和多维表格，或生成带受控共享链接的新文档、会议纪要和项目台账。
+description: 在豆包工作与 Codex 通过鸿豚云端飞书 API 读取工作资料、编辑或生成文档、会议纪要和多维表格。仅使用 API 通道，禁止回退到 RPA。
+metadata:
+  version: "1.7.1"
 ---
 
 # Feishu Brain Changer
 
-在 Windows 本地电脑模式使用整个目录，运行 Node.js 22 或更新版本。以下命令从此目录执行。员工在自己的电脑和 Windows 账号中使用。连接发往鸿豚 Cloudflare 试点，无需启动本机鸿豚网站。
+## 执行通道
+
+所有飞书业务读写都通过鸿豚云端 API。Codex 使用 `hongtun-cloud` MCP 的 `feishu_whoami`、`feishu_read`、`feishu_edit` 等工具。豆包工作运行本包的 `scripts/client.mjs`。浏览器仅用于员工本人扫码授权。禁止用 RPA、浏览器或桌面自动化读取、创建、编辑、分享或核对飞书业务数据。
+
+当前会话首次处理飞书业务前，Codex 调用 `feishu_whoami`，豆包工作运行 `node scripts/client.mjs check-connection`。确认连接后，再检查目标操作所需的权限与能力。遇到 MCP 或 Node 不可用、连接失败、令牌过期、权限不足或 API 未支持时，停下相关操作并说明实际错误和恢复步骤。写入结果不明时提示员工本人核对，不自动重试。报告完成时注明实际使用的 API 工具或命令，并附返回的资源链接或状态。
 
 ## 快速开始
+
+Codex 使用已配置的鸿豚远程 MCP，地址为 `https://hongtun-employee-pilot.1045977635.workers.dev/mcp`。从 Codex 发起登录，员工自行扫码确认，然后调用 `feishu_whoami` 核对身份。
+
+豆包工作在 Windows 本地电脑模式使用整个目录，需 Node.js 22 或更新版本。以下本机命令从本目录执行，并使用员工自己的 Windows 账号。
 
 - 首次启用或用户说「连接鸿豚飞书」时，运行 `node scripts/client.mjs first-use`，等待窗口保持开启两分钟。默认浏览器会自动进入飞书授权页面。员工本人扫码并在飞书确认授权后，命令自动返回连接状态，鸿豚工作台无需再确认。浏览器需要在同一台电脑上打开，手机可以扫码。宿主如果提前结束了命令，请在支持本机命令的 Windows 环境重新发起。
 - 用户说「检查连接」时，运行 `node scripts/client.mjs check-connection --popup`。以本次返回的 `message`、`accountName`、当前可读取的 `categories` 和 `canCreateBase` 为准。已有续期授权时，`activeRenewal` 表示续期资格是否仍有效。若升级前的旧配对仍在等待，重新运行首次连接命令。
@@ -23,7 +33,7 @@ description: 在豆包工作与 Codex 连接鸿豚云端飞书，按员工本人
 
 ## 按需读取
 
-运行 `node scripts/client.mjs read <operation>` 查询无参数接口。需要参数时运行 `node scripts/client.mjs read <operation> --stdin`，通过标准输入提供一个 JSON 对象。使用实际授权资源的标识与过滤范围。结果若为权限拒绝，说明该员工的云端授权或飞书资源访问需要核对，避免切换应用或其他员工身份重试。
+Codex 调用 `feishu_read` 并传入 `operation` 及所需的 `parameters`。豆包工作运行 `node scripts/client.mjs read <operation>`，需要参数时加 `--stdin` 并提供 JSON 对象。使用实际授权资源的标识与过滤范围。权限拒绝时核对该员工的授权和资源访问权限，禁止改用应用或其他员工身份。
 
 | 查询意图 | 接口 | 参数 |
 | --- | --- | --- |
@@ -51,7 +61,7 @@ description: 在豆包工作与 Codex 连接鸿豚云端飞书，按员工本人
 
 用 `check-connection` 查看 `canCreateBase`。若当前可读但无新建权限，请提示员工重新连接，在飞书扫码页本人授予「创建多维表格」。如旧连接仍有效，可在员工要求重新连接时先运行 `disconnect`，再运行 `first-use`。
 
-运行 `node scripts/client.mjs create-base --stdin`，通过标准输入传入 `name` 和 `requestId`。表名长度为 1 至 120 个字符。每条明确的新建指令生成一个 UUID，整个请求使用同一编号。
+Codex 调用 `feishu_create_base`。豆包工作运行 `node scripts/client.mjs create-base --stdin`。均传入 `name` 和 `requestId`。表名长度为 1 至 120 个字符。每条明确的新建指令生成一个 UUID，整个请求使用同一编号。
 
 ```json
 {"name":"项目台账","requestId":"5dc07ad1-1c98-482d-8172-44de05fdc124"}
