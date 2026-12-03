@@ -137,7 +137,13 @@ export async function listenForCallback(state, timeoutMs = 120_000) {
             return;
         }
         completed = true;
-        response.writeHead(200).end('已收到飞书授权结果，请返回豆包工作查看连接状态。');
+        if (denied) {
+            response.writeHead(200).end('本次飞书授权已取消。');
+        } else {
+            response.setHeader('Content-Type', 'text/html; charset=utf-8');
+            response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+            response.writeHead(200).end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>鸿豚飞书授权</title><p>已收到飞书授权，请返回豆包工作查看结果。</p><script>history.replaceState(null,"","/callback");window.close();</script></html>');
+        }
         settle(denied ? { denied } : { code });
     });
     try {

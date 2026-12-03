@@ -1,8 +1,8 @@
 # 编辑及共享
 
 1. 豆包工作调用 `node scripts/client.mjs edit-catalog`。Codex 调用 `feishu_edit` 的 `catalog`。按结果中的目标与变更 schema 组装请求。
-2. 豆包工作运行 `node scripts/client.mjs edit-preview --stdin`，传入 `{operation,target,changes}`。Codex 使用 `phase: "preview"` 及相同的 `edit`。先向员工展示目标、完整正文或所有单元格、变更和链接范围。
-3. 员工在当前对话明确确认后，豆包工作用 `edit-apply --stdin` 提交 `{edit,previewId,receipt}`。Codex 用 `phase: "apply"`、原 `edit` 及 `approval: {previewId,receipt}`。确认过期、目标变化或重新连接时，重新预览并向员工确认。
+2. 豆包工作运行 `node scripts/client.mjs edit-preview --stdin`，传入 `{operation,target,changes}`。Codex 使用 `phase: "preview"` 及相同的 `edit`。
+3. Codex 中，员工当前已清楚要求新建文档或多维表格，且目标、内容和分享范围明确时，`doc.create`、`base.create` 预览通过后立即在同一轮用原 `edit` 和 `approval: {previewId,receipt}` 调用 `phase: "apply"`。用户的创建指令就是此次创建授权，无须让员工再回复「确认创建」。仅草拟、编辑已有资源、分享范围未明确时，按实际请求先展示预览并取得需要的确认。豆包工作在员工确认预览后用 `edit-apply --stdin` 提交 `{edit,previewId,receipt}`。
 4. 以执行结果的 `status` 和 `sharing.status` 为准。部分成功或者结果不明时，保留返回的资源标识和已完成步骤，先在飞书核对，避免重复写入。
 
 新建新版文档、会议纪要和多维表格时，按要求设置 `changes.sharing: "anyone_editable"`，在预览中醒目标明「互联网上任何获得链接的人可编辑」。发现员工、客户或公司内部资料时，先核对拟发布范围。老资源沿用其实际协作权限。飞书组织策略拒绝共享时，已创建的资源可继续使用，向员工明确链接权限未确认。

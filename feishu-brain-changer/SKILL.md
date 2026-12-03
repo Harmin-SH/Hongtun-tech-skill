@@ -2,7 +2,7 @@
 name: feishu-brain-changer
 description: 在豆包工作与 Codex 通过鸿豚云端飞书 API 读取工作资料、编辑或生成文档、会议纪要和多维表格。仅使用 API 通道，禁止回退到 RPA。
 metadata:
-  version: "1.7.1"
+  version: "1.7.2"
 ---
 
 # Feishu Brain Changer
@@ -45,6 +45,7 @@ Codex 调用 `feishu_read` 并传入 `operation` 及所需的 `parameters`。豆
 | 知识库空间、子节点、节点 | `wiki.spaces`、`wiki.nodes`、`wiki.node` | 分别使用可选分页、`spaceId` 与可选 `parentToken`/分页、`token` |
 | 多维表格的数据表、字段与记录 | `base.tables`、`base.fields`、`base.records`、`base.record` | `appToken`。字段和记录还需 `tableId`。单条记录还需 `recordId`。列表支持分页 |
 | 可访问的群及群消息 | `chat.list`、`chat.messages` | 可选分页。读取消息用 `chatId`、`start`、`end`（Unix 秒，最长 30 天） |
+| 本人参与的单聊 | `dm.list`、`dm.messages` | 仅在员工指定单聊或明确对象时读取。列表支持分页。用列表返回的 `chatId` 和指定时间范围读取文本消息 |
 | 在本人加入的群查找关键词 | `chat.search` | `chatId`、`query`、`start`、`end`（Unix 秒，最长 30 天），支持分页 |
 | 本人职位、可见子部门和部门成员 | `contact.me`、`contact.departments`、`contact.members` | 本人职位无参数。部门和成员查询使用 `departmentId`，支持分页 |
 | 本人主日历忙闲 | `calendar.freebusy` | `start`、`end`（Unix 秒，最长 30 天） |

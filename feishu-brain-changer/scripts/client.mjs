@@ -12,7 +12,7 @@ const operations = new Set([
     'me', 'tasks.list', 'calendar.list', 'calendar.events', 'calendar.event',
     'doc.text', 'doc.blocks', 'doc.search', 'minutes.search', 'minutes.artifact',
     'wiki.spaces', 'wiki.nodes', 'wiki.node', 'base.tables', 'base.fields', 'base.records', 'base.record',
-    'chat.list', 'chat.messages', 'chat.search',
+    'chat.list', 'chat.messages', 'chat.search', 'dm.list', 'dm.messages',
     'contact.me', 'contact.departments', 'contact.members',
     'calendar.freebusy', 'tasklists.list', 'tasklists.get', 'doc.convert',
 ]);
