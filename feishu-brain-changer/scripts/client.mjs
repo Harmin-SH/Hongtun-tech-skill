@@ -1,0 +1,434 @@
+import { randomBytes } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { listenForCallback, makePrivateStore, openBrowser, showPopup, withConnectionLock } from './windows.mjs';
+
+const origin = 'https://hongtun-employee-pilot.1045977635.workers.dev';
+const credential = /^[A-Za-z0-9_-]{43}$/;
+const userCode = /^[A-HJ-NP-Z2-9]{8}$/;
+const requestIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const renewalWindow = 30_000;
+const maxRenewalSeconds = 365 * 24 * 60 * 60;
+const operations = new Set([
+    'me', 'tasks.list', 'calendar.list', 'calendar.events', 'calendar.event',
+    'doc.text', 'doc.blocks', 'doc.search', 'minutes.search', 'minutes.artifact',
+    'wiki.spaces', 'wiki.nodes', 'wiki.node', 'base.tables', 'base.fields', 'base.records', 'base.record',
+    'chat.list', 'chat.messages', 'chat.search',
+    'contact.me', 'contact.departments', 'contact.members',
+    'calendar.freebusy', 'tasklists.list', 'tasklists.get', 'doc.convert',
+]);
+const messages = {
+    not_connected: '尚未连接。请先发起云端飞书连接。',
+    pending: '请本人在浏览器扫码，核对一次性连接码并确认，然后检查连接。',
+    callback_unavailable: '本机无法接收登录回调。请在支持本机命令的 Windows 环境重试。',
+    callback_timeout: '等待飞书授权超时。请从豆包工作重新发起连接，并在两分钟内完成扫码授权。',
+    browser_unavailable: '未能打开本机浏览器。请检查默认浏览器后，重新发起连接。',
+    denied: '此次授权已被拒绝。需要连接时可以重新发起。',
+    expired: '连接码已过期，可以重新发起。',
+    session_expired: '云端飞书连接已失效，请重新连接。',
+    renewal_unconfirmed: '飞书续期结果未确认。请先断开当前连接，再重新扫码授权。',
+    unavailable: '暂时无法访问鸿豚云端服务，请稍后重试。',
+    not_enabled: '此试点暂未开放豆包工作连接。',
+    invalid_reply: '云端服务返回了无法识别的结果，请稍后重试。',
+    permission_denied: '当前连接的权限不足或飞书已拒绝此次访问。',
+    not_ready: '飞书资料暂未就绪，请稍后重试。',
+    limit_exceeded: '结果超出本次读取上限，请缩小范围后重试。',
+    rate_limited: '云端服务请求较多，请稍后重试。',
+    disconnected: '此设备的云端飞书连接已解除。',
+    pairing_discarded: '此设备已取消等待确认。',
+    local_state_cleared: '已清除此设备的连接记录。请在鸿豚工作台核对此前的云端授权。',
+    windows_required: '请在豆包工作的本地电脑模式中使用 Windows 与 Node.js 22 或更新版本。',
+    invalid_command: '请使用 first-use、check-connection、read、edit-catalog、edit-preview --stdin、edit-apply --stdin、create-base --stdin 或 disconnect。',
+    invalid_parameters: '请核对操作所需的参数，并通过标准输入提供 JSON 对象。',
+    creation_succeeded: '已在本人飞书空间新建多维表格。',
+    creation_pending: '本次创建仍在处理，请先核对原请求结果。',
+    creation_unconfirmed: '以请求编号核对本次结果，确认前请勿再次发起创建。',
+    creation_denied: '没有获得创建权限，请核对本人飞书授权。',
+    creation_rejected: '飞书拒绝创建，请核对本人权限和表名。',
+    creation_conflict: '此请求编号已用于另一个表名，请核对原请求。',
+    private_state_unavailable: '无法读取此 Windows 用户的加密连接状态，可在工作台上撤销连接。',
+    private_state_save_failed: '无法保存此 Windows 用户的加密连接状态。',
+    connection_busy: '此设备正在检查连接，请稍后重试。',
+};
+
+export function fail(status, retryAfter) {
+    throw Object.assign(new Error(status), { status, retryAfter });
+}
+
+function result(status, fields = {}) {
+    return { status, message: messages[status], ...fields };
+}
+
+function isObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function matches(value, pattern) {
+    return typeof value === 'string' && pattern.test(value);
+}
+
+export function makeTransport({ fetcher = fetch } = {}) {
+    async function request(route, { method = 'POST', body = {}, accessToken } = {}) {
+        let response;
+        try {
+            response = await fetcher(origin + route, {
+                method,
+                redirect: 'error',
+                credentials: 'omit',
+                cache: 'no-store',
+                signal: AbortSignal.timeout(12_000),
+                headers: {
+                    Accept: 'application/json',
+                    ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+                    ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
+                },
+                ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
+            });
+        } catch {
+            fail('unavailable');
+        }
+        if (response.status === 400 && route === '/api/doubao/read') fail('invalid_parameters');
+        if (response.status === 400 && route === '/api/doubao/base/create') fail('invalid_parameters');
+        if (response.status === 401) fail(accessToken || body.renewalToken ? 'session_expired' : 'unavailable');
+        if (response.status === 403) fail('permission_denied');
+        if (response.status === 404) fail('not_enabled');
+        if (response.status === 409 && route === '/api/doubao/read') fail('not_ready');
+        if (response.status === 409 && route === '/api/doubao/base/create') fail('creation_conflict');
+        if (response.status === 413 && route === '/api/doubao/read') fail('limit_exceeded');
+        if (response.status === 429) {
+            const retryAfter = Number(response.headers.get('Retry-After'));
+            fail('rate_limited', Number.isInteger(retryAfter) && retryAfter >= 5 ? Math.min(retryAfter, 60) : 5);
+        }
+        if (!response.ok) fail('unavailable');
+        if (response.status === 204 && route === '/api/doubao/disconnect') return { status: 'disconnected' };
+        try {
+            return await response.json();
+        } catch {
+            fail('invalid_reply');
+        }
+    }
+
+    return {
+        start: body => request('/api/doubao/pair/start', { body }),
+        token: (deviceCode, callbackCode) => request('/api/doubao/pair/token', { body: { deviceCode, callbackCode } }),
+        status: accessToken => request('/api/doubao/status', { method: 'GET', accessToken }),
+        read: (accessToken, operation, parameters) =>
+            request('/api/doubao/read', { accessToken, body: { operation, parameters } }),
+        createBase: (accessToken, body) => request('/api/doubao/base/create', { accessToken, body }),
+        edit: (accessToken, phase, body) => request('/api/doubao/edit/' + phase, { accessToken, body }),
+        renew: renewalToken => request('/api/doubao/renew', { body: { renewalToken } }),
+        disconnect: accessToken => request('/api/doubao/disconnect', { accessToken }),
+        disconnectRenewal: renewalToken => request('/api/doubao/disconnect', { body: { renewalToken } }),
+    };
+}
+
+function baseCreateInput(parameters) {
+    if (!isObject(parameters) || Object.keys(parameters).length !== 2
+        || typeof parameters.name !== 'string' || !matches(parameters.requestId, requestIdPattern)) {
+        fail('invalid_parameters');
+    }
+    const name = parameters.name.trim();
+    if (!name || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) fail('invalid_parameters');
+    return { name, requestId: parameters.requestId.toLowerCase() };
+}
+
+function safeBaseLink(value, appToken) {
+    if (typeof value !== 'string' || !URL.canParse(value)) return null;
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.port || url.username || url.password
+        || !/(?:^|\.)(feishu\.cn|larksuite\.com)$/.test(url.hostname)
+        || url.pathname !== '/base/' + appToken) return null;
+    return url.origin + url.pathname;
+}
+
+const creationStatuses = new Map([
+    ['pending', 'creation_pending'], ['unknown', 'creation_unconfirmed'],
+    ['denied', 'creation_denied'], ['rejected', 'creation_rejected'],
+]);
+
+function creationResult(reply, { name, requestId }) {
+    if (reply?.requestId === requestId) {
+        if (reply.status === 'succeeded' && matches(reply.appToken, /^[A-Za-z0-9_-]{1,200}$/)) {
+            return result('creation_succeeded', { requestId, name, appToken: reply.appToken, url: safeBaseLink(reply.url, reply.appToken) });
+        }
+        if (creationStatuses.has(reply.status)) return result(creationStatuses.get(reply.status), { requestId });
+    }
+    return result('creation_unconfirmed', { requestId });
+}
+
+function pairing(reply, now) {
+    if (!matches(reply?.deviceCode, credential) || !matches(reply?.userCode, userCode)
+        || reply.verificationUri !== origin + '/doubao/connect?code=' + reply.userCode
+        || !Number.isInteger(reply.expiresIn) || reply.expiresIn < 1 || reply.expiresIn > 600
+        || !Number.isInteger(reply.interval) || reply.interval < 5 || reply.interval > 60) {
+        fail('invalid_reply');
+    }
+    return {
+        deviceCode: reply.deviceCode, verificationUri: reply.verificationUri,
+        expiresAt: now + reply.expiresIn * 1000,
+    };
+}
+
+export function validateState(state) {
+    if (!isObject(state) || !Number.isSafeInteger(state.expiresAt)) fail('private_state_unavailable');
+    if (state.kind === 'pending' && matches(state.deviceCode, credential)
+        && matches(state.userCode, userCode) && Number.isInteger(state.interval)
+        && state.interval >= 5 && state.interval <= 60 && Number.isSafeInteger(state.nextPollAt)) {
+        return state;
+    }
+    if (state.kind === 'connected' && matches(state.accessToken, credential)) {
+        const { renewalToken, renewalExpiresAt, renewalSubject, renewalUnconfirmed } = state;
+        if (renewalToken === undefined && renewalExpiresAt === undefined && renewalSubject === undefined && renewalUnconfirmed === undefined) {
+            return state;
+        }
+        if (matches(renewalToken, credential) && Number.isSafeInteger(renewalExpiresAt) && matches(renewalSubject, credential)
+            && (renewalUnconfirmed === undefined || renewalUnconfirmed === true)) return state;
+    }
+    fail('private_state_unavailable');
+}
+
+export function makeClient({
+    store, wire = makeTransport(), open = openBrowser, listen = listenForCallback, now = Date.now,
+}) {
+    function canRenew(state) {
+        return state.renewalToken && state.renewalExpiresAt > now();
+    }
+
+    function connectionState(reply) {
+        if (reply?.status !== 'connected' || !matches(reply.accessToken, credential)
+            || !Number.isInteger(reply.expiresIn) || reply.expiresIn < 1 || reply.expiresIn > 3600) {
+            fail('invalid_reply');
+        }
+        const connected = {
+            kind: 'connected', accessToken: reply.accessToken, expiresAt: now() + reply.expiresIn * 1000,
+        };
+        const { renewalToken, renewalExpiresIn, renewalSubject } = reply;
+        if (renewalToken === undefined && renewalExpiresIn === undefined && renewalSubject === undefined) return connected;
+        if (!matches(renewalToken, credential) || !matches(renewalSubject, credential)
+            || !Number.isInteger(renewalExpiresIn) || renewalExpiresIn < 1 || renewalExpiresIn > maxRenewalSeconds) {
+            fail('invalid_reply');
+        }
+        return { ...connected, renewalToken, renewalSubject, renewalExpiresAt: now() + renewalExpiresIn * 1000 };
+    }
+
+    async function disconnectConnection(state) {
+        return state.renewalToken ? wire.disconnectRenewal(state.renewalToken) : wire.disconnect(state.accessToken);
+    }
+
+    async function persistConnection(connected) {
+        try {
+            await store.save(connected);
+        } catch (error) {
+            await disconnectConnection(connected).catch(() => {});
+            throw error;
+        }
+    }
+
+    async function ensureActiveAccess(state) {
+        if (state.renewalUnconfirmed) fail('renewal_unconfirmed');
+        if (!canRenew(state) || state.expiresAt > now() + renewalWindow) return state;
+        await store.save({ ...state, renewalUnconfirmed: true });
+        try {
+            const renewed = connectionState(await wire.renew(state.renewalToken));
+            if (renewed.renewalSubject !== state.renewalSubject || renewed.renewalToken === state.renewalToken
+                || renewed.accessToken === state.accessToken) fail('invalid_reply');
+            await persistConnection(renewed);
+            return renewed;
+        } catch (error) {
+            if (error.status === 'session_expired') throw error;
+            fail('renewal_unconfirmed');
+        }
+    }
+
+    async function connectedStatus(state) {
+        const reply = await wire.status(state.accessToken);
+        if (reply?.status === 'expired' || reply?.status === 'revoked') fail('session_expired');
+        if (reply?.status !== 'connected' || !isObject(reply.identity)) fail('invalid_reply');
+        const name = typeof reply.identity.name === 'string'
+            ? reply.identity.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 100)
+            : '';
+        const categories = Array.isArray(reply.categories)
+            ? reply.categories.filter(value => matches(value, /^[a-z][a-zA-Z_-]{1,31}$/)).slice(0, 12)
+            : undefined;
+        return {
+            status: 'connected',
+            accountName: name || null,
+            message: name ? '已连接｜' + name : '已连接云端飞书，飞书未返回姓名。',
+            ...(categories ? { categories } : {}),
+            canCreateBase: reply.canCreateBase === true,
+            ...(state.renewalToken ? { activeRenewal: Boolean(canRenew(state)) } : {}),
+        };
+    }
+
+    async function poll(state) {
+        if (now() < state.nextPollAt) return result('pending', { userCode: state.userCode });
+        state = { ...state, nextPollAt: now() + state.interval * 1000 };
+        await store.save(state);
+        let reply;
+        try {
+            reply = await wire.token(state.deviceCode);
+        } catch (error) {
+            if (error.status === 'rate_limited' && error.retryAfter > state.interval) {
+                await store.save({ ...state, nextPollAt: now() + error.retryAfter * 1000 });
+            }
+            throw error;
+        }
+        if (reply?.status === 'pending') return result('pending', { userCode: state.userCode });
+        return saveConnection(reply);
+    }
+
+    async function saveConnection(reply) {
+        if (reply?.status === 'denied' || reply?.status === 'expired') {
+            await store.clear();
+            return result(reply.status);
+        }
+        const connected = connectionState(reply);
+        await persistConnection(connected);
+        return connectedStatus(connected);
+    }
+
+    async function connectInBrowser() {
+        const callbackState = randomBytes(32).toString('base64url');
+        const callback = await listen(callbackState);
+        if (!callback) return result('callback_unavailable');
+        try {
+            const pending = pairing(await wire.start({ loopbackPort: callback.port, callbackState }), now());
+            const opened = await Promise.resolve().then(() => open(pending.verificationUri)).catch(() => false);
+            if (!opened) return result('browser_unavailable');
+            const received = await callback.wait();
+            if (!received || pending.expiresAt <= now()) return result('callback_timeout');
+            if (received.denied) return result('denied');
+            if (!matches(received.code, credential)) fail('invalid_reply');
+            return await saveConnection(await wire.token(pending.deviceCode, received.code));
+        } finally {
+            await callback.close();
+        }
+    }
+
+    return async function run({ action, operation, parameters = {} }) {
+        const creation = action === 'create-base' ? baseCreateInput(parameters) : null;
+        const editPhase = ['edit-catalog', 'edit-preview', 'edit-apply'].includes(action) ? action.slice(5) : '';
+        const receipt = creation ? { requestId: creation.requestId } : {};
+        if (action === 'read' && (!operations.has(operation) || !isObject(parameters))) fail('invalid_parameters');
+        let state;
+        try {
+            state = await store.load();
+            if (state) state = validateState(state);
+        } catch (error) {
+            if (action !== 'disconnect' || error.status !== 'private_state_unavailable') throw error;
+            await store.clear();
+            return result('local_state_cleared');
+        }
+        if (state && state.expiresAt <= now() && !(state.kind === 'connected'
+            && (canRenew(state) || action === 'disconnect' && state.renewalToken))) {
+            await store.clear();
+            if (action === 'check-connection' || action === 'read' || creation || editPhase) {
+                return result(state.kind === 'pending' ? 'expired' : 'session_expired', receipt);
+            }
+            state = null;
+        }
+        try {
+            if (state?.kind === 'connected' && (editPhase || ['first-use', 'check-connection', 'read', 'create-base'].includes(action))) {
+                state = await ensureActiveAccess(state);
+            }
+            if (action === 'first-use') {
+                if (state?.kind === 'connected') return await connectedStatus(state);
+                if (state?.kind === 'pending') await store.clear();
+                return await connectInBrowser();
+            }
+            if (action === 'check-connection') {
+                if (state?.kind === 'connected') return await connectedStatus(state);
+                return state ? await poll(state) : result('not_connected');
+            }
+            if (action === 'disconnect') {
+                if (state?.kind === 'connected') {
+                    const reply = await disconnectConnection(state);
+                    if (reply?.status !== 'disconnected') fail('invalid_reply');
+                }
+                await store.clear();
+                return result(state?.kind === 'pending' ? 'pairing_discarded' : 'disconnected');
+            }
+            if (action === 'read') {
+                if (state?.kind !== 'connected') return state ? result('pending') : result('not_connected');
+                return { status: 'ok', data: await wire.read(state.accessToken, operation, parameters) };
+            }
+            if (creation) {
+                if (state?.kind !== 'connected') return result(state ? 'pending' : 'not_connected', receipt);
+                return creationResult(await wire.createBase(state.accessToken, creation), creation);
+            }
+            if (editPhase) {
+                if (state?.kind !== 'connected') return result(state ? 'pending' : 'not_connected');
+                const reply = await wire.edit(state.accessToken, editPhase, parameters);
+                return { status: 'ok', data: reply };
+            }
+            fail('invalid_command');
+        } catch (error) {
+            if (error.status === 'session_expired') {
+                await store.clear();
+                return result(action === 'disconnect' ? 'disconnected' : 'session_expired', receipt);
+            }
+            if (error.status === 'renewal_unconfirmed') return result(error.status, receipt);
+            if (!creation) throw error;
+            if (error.status === 'permission_denied') return result('creation_denied', receipt);
+            if (['creation_conflict', 'invalid_parameters', 'not_enabled'].includes(error.status)) {
+                return result(error.status, receipt);
+            }
+            return result('creation_unconfirmed', receipt);
+        }
+    };
+}
+
+export function parseCommand(args) {
+    const [action, ...rest] = args;
+    if ((action === 'first-use' || action === 'disconnect') && rest.length === 0) return { action };
+    if (action === 'check-connection' && (rest.length === 0 || rest.length === 1 && rest[0] === '--popup')) {
+        return { action, popup: rest[0] === '--popup' };
+    }
+    if (action === 'create-base' && rest.length === 1 && rest[0] === '--stdin') return { action, stdin: true };
+    if (action === 'edit-catalog' && rest.length === 0) return { action };
+    if ((action === 'edit-preview' || action === 'edit-apply') && rest.length === 1 && rest[0] === '--stdin') return { action, stdin: true };
+    if (action === 'read' && operations.has(rest[0]) && (rest.length === 1
+        || rest.length === 2 && rest[1] === '--stdin')) {
+        return { action, operation: rest[0], stdin: rest[1] === '--stdin' };
+    }
+    fail('invalid_command');
+}
+
+async function readParameters(input) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of input) {
+        size += chunk.length;
+        if (size > 16_384) fail('invalid_parameters');
+        chunks.push(chunk);
+    }
+    try {
+        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (isObject(value)) return value;
+    } catch {
+        // The caller receives a fixed message without the supplied input.
+    }
+    fail('invalid_parameters');
+}
+
+function publicError(error) {
+    return result(Object.hasOwn(messages, error?.status) ? error.status : 'unavailable');
+}
+
+async function main() {
+    let output;
+    let command;
+    try {
+        command = parseCommand(process.argv.slice(2));
+        if (process.platform !== 'win32') fail('windows_required');
+        if (command.stdin) command.parameters = await readParameters(process.stdin);
+        const run = makeClient({ store: makePrivateStore(fail, validateState) });
+        output = await withConnectionLock(() => run(command), fail);
+    } catch (error) {
+        output = publicError(error);
+        process.exitCode = 1;
+    }
+    if (command?.popup && output.message) showPopup(output.message);
+    process.stdout.write(JSON.stringify(output) + '\n');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

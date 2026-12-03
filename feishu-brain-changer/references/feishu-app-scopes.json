@@ -1,0 +1,46 @@
+{
+  "scopes": {
+    "tenant": [
+      "docs:permission.member:update",
+      "im:message:send_as_bot"
+    ],
+    "user": [
+      "base:app:create",
+      "base:app:update",
+      "base:field:create",
+      "base:field:update",
+      "base:record:create",
+      "base:record:update",
+      "base:table:create",
+      "base:table:update",
+      "base:view:write_only",
+      "bitable:app:readonly",
+      "calendar:calendar.event:create",
+      "calendar:calendar.event:read",
+      "calendar:calendar.event:reply",
+      "calendar:calendar.event:update",
+      "calendar:calendar.free_busy:read",
+      "calendar:calendar:create",
+      "calendar:calendar:read",
+      "calendar:calendar:update",
+      "contact:contact.base:readonly",
+      "contact:user.base:readonly",
+      "contact:user.employee:readonly",
+      "docs:document.media:upload",
+      "docs:permission.setting:write_only",
+      "docx:document.block:convert",
+      "docx:document:create",
+      "docx:document:readonly",
+      "docx:document:write_only",
+      "im:chat:read",
+      "im:message.group_msg:get_as_user",
+      "im:message:readonly",
+      "offline_access",
+      "search:docs:read",
+      "search:message",
+      "task:task:read",
+      "task:tasklist:read",
+      "wiki:wiki:readonly"
+    ]
+  }
+}
