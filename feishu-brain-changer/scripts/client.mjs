@@ -24,7 +24,7 @@ const messages = {
     browser_unavailable: '未能打开本机浏览器。请检查默认浏览器后，重新发起连接。',
     denied: '此次授权已被拒绝。需要连接时可以重新发起。',
     expired: '连接码已过期，可以重新发起。',
-    session_expired: '云端飞书连接已失效，请重新连接。',
+    session_expired: '员工入口的鸿豚飞书连接已到期或失效，请使用原授权的员工账号重新扫码。',
     renewal_unconfirmed: '飞书续期结果未确认。请先断开当前连接，再重新扫码授权。',
     unavailable: '暂时无法访问鸿豚云端服务，请稍后重试。',
     not_enabled: '此试点暂未开放豆包工作连接。',
