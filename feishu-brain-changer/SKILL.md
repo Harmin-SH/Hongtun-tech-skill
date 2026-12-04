@@ -2,7 +2,7 @@
 name: feishu-brain-changer
 description: 在豆包工作与 Codex 通过鸿豚云端飞书 API 读取工作资料、编辑或生成文档、会议纪要和多维表格。仅使用 API 通道，禁止回退到 RPA。
 metadata:
-  version: "1.7.2"
+  version: "1.7.3"
 ---
 
 # Feishu Brain Changer
@@ -19,7 +19,7 @@ Codex 使用已配置的鸿豚远程 MCP，地址为 `https://hongtun-employee-p
 
 豆包工作在 Windows 本地电脑模式使用整个目录，需 Node.js 22 或更新版本。以下本机命令从本目录执行，并使用员工自己的 Windows 账号。
 
-- 首次启用或用户说「连接鸿豚飞书」时，运行 `node scripts/client.mjs first-use`，等待窗口保持开启两分钟。默认浏览器会自动进入飞书授权页面。员工本人扫码并在飞书确认授权后，命令自动返回连接状态，鸿豚工作台无需再确认。浏览器需要在同一台电脑上打开，手机可以扫码。宿主如果提前结束了命令，请在支持本机命令的 Windows 环境重新发起。
+- 首次启用或安装后首次调用时，直接运行 `node scripts/client.mjs first-use`。默认浏览器会自动进入飞书授权页。员工本人扫码确认后，客户端完成连接验证，另开并保留「员工入口 · API 连接审批」页，再尝试关闭验证页。若浏览器禁止自动关闭，验证页会显示结果和审批页入口。浏览器需要在同一台电脑上打开，手机可以扫码。ZIP 解压由宿主管理，授权在 Skill 首次执行时启动。
 - 用户说「检查连接」时，运行 `node scripts/client.mjs check-connection --popup`。以本次返回的 `message`、`accountName`、当前可读取的 `categories` 和 `canCreateBase` 为准。已有续期授权时，`activeRenewal` 表示续期资格是否仍有效。若升级前的旧配对仍在等待，重新运行首次连接命令。
 - 用户明确要求撤销连接时，运行 `node scripts/client.mjs disconnect` 并报告结果。连接失效时按首次连接流程重新授权。
 

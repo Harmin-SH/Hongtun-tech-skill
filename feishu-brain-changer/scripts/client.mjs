@@ -298,7 +298,12 @@ export function makeClient({
             if (!received || pending.expiresAt <= now()) return result('callback_timeout');
             if (received.denied) return result('denied');
             if (!matches(received.code, credential)) fail('invalid_reply');
-            return await saveConnection(await wire.token(pending.deviceCode, received.code));
+            const connected = await saveConnection(await wire.token(pending.deviceCode, received.code));
+            if (connected.status === 'connected') {
+                const centerOpened = await Promise.resolve().then(() => open(origin + '/codex')).catch(() => false);
+                callback.complete?.({ connected: true, centerOpened: Boolean(centerOpened) });
+            }
+            return connected;
         } finally {
             await callback.close();
         }

@@ -111,10 +111,13 @@ export function openBrowser(url) {
     }
 }
 
+const approvalCenter = 'https://hongtun-employee-pilot.1045977635.workers.dev/codex';
+
 export async function listenForCallback(state, timeoutMs = 120_000) {
     let port;
     let completed = false;
     let settle;
+    let finishPage;
     const result = new Promise(resolve => { settle = resolve; });
     const server = http.createServer({
         requestTimeout: 5_000, headersTimeout: 5_000, connectionsCheckingInterval: 1_000,
@@ -140,9 +143,17 @@ export async function listenForCallback(state, timeoutMs = 120_000) {
         if (denied) {
             response.writeHead(200).end('本次飞书授权已取消。');
         } else {
-            response.setHeader('Content-Type', 'text/html; charset=utf-8');
-            response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
-            response.writeHead(200).end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>鸿豚飞书授权</title><p>已收到飞书授权，请返回豆包工作查看结果。</p><script>history.replaceState(null,"","/callback");window.close();</script></html>');
+            finishPage = ({ connected, centerOpened } = {}) => {
+                response.setHeader('Content-Type', 'text/html; charset=utf-8');
+                response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+                const next = connected && !centerOpened
+                    ? `location.replace(${JSON.stringify(approvalCenter)});`
+                    : connected ? 'window.close();' : '';
+                const message = connected ? '飞书验证已通过。' : '连接尚未验证成功，请返回豆包工作查看结果。';
+                const link = connected ? `<p><a href="${approvalCenter}">打开员工入口 · API 连接审批</a></p>` : '';
+                response.writeHead(200).end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>鸿豚飞书授权</title><p>${message}</p>${link}<script>history.replaceState(null,"","/callback");${next}</script></html>`);
+                finishPage = undefined;
+            };
         }
         settle(denied ? { denied } : { code });
     });
@@ -159,8 +170,10 @@ export async function listenForCallback(state, timeoutMs = 120_000) {
     return {
         port,
         wait: () => result,
+        complete: status => finishPage?.(status),
         async close() {
             clearTimeout(timeout);
+            finishPage?.();
             await new Promise(resolve => server.close(resolve));
         },
     };
