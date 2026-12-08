@@ -26,7 +26,7 @@ const messages = {
     denied: '此次授权已被拒绝。需要连接时可以重新发起。',
     expired: '连接码已过期，可以重新发起。',
     session_expired: '员工入口的鸿豚飞书连接已到期或失效，请使用原授权的员工账号重新扫码。',
-    renewal_unconfirmed: '飞书续期结果未确认。请先断开当前连接，再重新扫码授权。',
+    renewal_unconfirmed: '飞书续期结果未确认。请重新打开本人授权页完成连接；勿重复续期或重放写入。',
     unavailable: '暂时无法访问鸿豚云端服务，请稍后重试。',
     not_enabled: '此试点暂未开放豆包工作连接。',
     invalid_reply: '云端服务返回了无法识别的结果，请稍后重试。',
@@ -38,7 +38,7 @@ const messages = {
     pairing_discarded: '此设备已取消等待确认。',
     local_state_cleared: '已清除此设备的连接记录。请在鸿豚工作台核对此前的云端授权。',
     windows_required: '请在豆包工作的本地电脑模式中使用 Windows 与 Node.js 22 或更新版本。',
-    invalid_command: '请使用 first-use、check-connection、read、edit-catalog、edit-preview --stdin、edit-apply --stdin、create-base --stdin 或 disconnect。',
+    invalid_command: '请使用 first-use、ensure-connection、reconnect、check-connection、read、edit-catalog、edit-preview --stdin、edit-apply --stdin、create-base --stdin 或 disconnect。',
     invalid_parameters: '请核对操作所需的参数，并通过标准输入提供 JSON 对象。',
     creation_succeeded: '已在本人飞书空间新建多维表格。',
     creation_pending: '本次创建仍在处理，请先核对原请求结果。',
@@ -279,14 +279,21 @@ export function makeClient({
         return saveConnection(reply);
     }
 
-    async function saveConnection(reply) {
+    async function saveConnection(reply, { preserveExisting = false } = {}) {
         if (reply?.status === 'denied' || reply?.status === 'expired') {
-            await store.clear();
+            if (!preserveExisting) await store.clear();
             return result(reply.status);
         }
         const connected = connectionState(reply);
+        let verified;
+        try {
+            verified = await connectedStatus(connected);
+        } catch (error) {
+            await disconnectConnection(connected).catch(() => {});
+            throw error;
+        }
         await persistConnection(connected);
-        return connectedStatus(connected);
+        return verified;
     }
 
     async function connectInBrowser() {
@@ -301,7 +308,7 @@ export function makeClient({
             if (!received || pending.expiresAt <= now()) return result('callback_timeout');
             if (received.denied) return result('denied');
             if (!matches(received.code, credential)) fail('invalid_reply');
-            const connected = await saveConnection(await wire.token(pending.deviceCode, received.code));
+            const connected = await saveConnection(await wire.token(pending.deviceCode, received.code), { preserveExisting: true });
             if (connected.status === 'connected') {
                 callback.complete?.({ connected: true });
             }
@@ -309,6 +316,28 @@ export function makeClient({
         } finally {
             await callback.close();
         }
+    }
+
+    async function ensureConnection(state, action) {
+        // Each explicit connection action can open at most one authorization flow. It never replays a business call.
+        if (action === 'reconnect' || state?.kind !== 'connected') {
+            if (state?.kind === 'pending') await store.clear();
+            return connectInBrowser();
+        }
+        let connected;
+        try {
+            state = await ensureActiveAccess(state);
+            connected = await connectedStatus(state);
+        } catch (error) {
+            if (error.status === 'session_expired') await store.clear();
+            else if (error.status !== 'renewal_unconfirmed') throw error;
+            // Keep an uncertain old proof for explicit disconnect if the new authorization is cancelled.
+            return connectInBrowser();
+        }
+        if (action !== 'first-use') return connected;
+        const opened = await Promise.resolve().then(() => open(employeeEntry)).catch(() => false);
+        return opened ? connected : { ...connected, employeePageOpened: false,
+            message: connected.message + '；未能打开员工入口，请在默认浏览器手动打开官网员工入口。' };
     }
 
     return async function run({ action, operation, parameters = {} }) {
@@ -333,19 +362,12 @@ export function makeClient({
             }
             state = null;
         }
+        if (['first-use', 'ensure-connection', 'reconnect'].includes(action)) {
+            return ensureConnection(state, action);
+        }
         try {
-            if (state?.kind === 'connected' && (editPhase || ['first-use', 'check-connection', 'read', 'create-base'].includes(action))) {
+            if (state?.kind === 'connected' && (editPhase || ['check-connection', 'read', 'create-base'].includes(action))) {
                 state = await ensureActiveAccess(state);
-            }
-            if (action === 'first-use') {
-                if (state?.kind === 'connected') {
-                    const connected = await connectedStatus(state);
-                    const opened = await Promise.resolve().then(() => open(employeeEntry)).catch(() => false);
-                    return opened ? connected : { ...connected, employeePageOpened: false,
-                        message: connected.message + '；未能打开员工入口，请在默认浏览器手动打开官网员工入口。' };
-                }
-                if (state?.kind === 'pending') await store.clear();
-                return await connectInBrowser();
             }
             if (action === 'check-connection') {
                 if (state?.kind === 'connected') return await connectedStatus(state);
@@ -391,7 +413,7 @@ export function makeClient({
 
 export function parseCommand(args) {
     const [action, ...rest] = args;
-    if ((action === 'first-use' || action === 'disconnect') && rest.length === 0) return { action };
+    if (['first-use', 'ensure-connection', 'reconnect', 'disconnect'].includes(action) && rest.length === 0) return { action };
     if (action === 'check-connection' && (rest.length === 0 || rest.length === 1 && rest[0] === '--popup')) {
         return { action, popup: rest[0] === '--popup' };
     }
