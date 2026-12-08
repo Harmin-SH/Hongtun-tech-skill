@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { listenForCallback, makePrivateStore, openBrowser, showPopup, withConnectionLock } from './windows.mjs';
 
 const origin = 'https://hongtun-employee-pilot.1045977635.workers.dev';
+const employeeEntry = origin + '/employee/';
 const credential = /^[A-Za-z0-9_-]{43}$/;
 const userCode = /^[A-HJ-NP-Z2-9]{8}$/;
 const requestIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -162,8 +163,10 @@ function pairing(reply, now) {
         || !Number.isInteger(reply.interval) || reply.interval < 5 || reply.interval > 60) {
         fail('invalid_reply');
     }
+    const employeeUri = employeeEntry + '?skill_connect=' + reply.userCode;
+    if (reply.employeeUri !== undefined && reply.employeeUri !== employeeUri) fail('invalid_reply');
     return {
-        deviceCode: reply.deviceCode, verificationUri: reply.verificationUri,
+        deviceCode: reply.deviceCode, verificationUri: reply.employeeUri ?? reply.verificationUri,
         expiresAt: now + reply.expiresIn * 1000,
     };
 }
@@ -300,8 +303,7 @@ export function makeClient({
             if (!matches(received.code, credential)) fail('invalid_reply');
             const connected = await saveConnection(await wire.token(pending.deviceCode, received.code));
             if (connected.status === 'connected') {
-                const centerOpened = await Promise.resolve().then(() => open(origin + '/codex')).catch(() => false);
-                callback.complete?.({ connected: true, centerOpened: Boolean(centerOpened) });
+                callback.complete?.({ connected: true });
             }
             return connected;
         } finally {
@@ -336,7 +338,12 @@ export function makeClient({
                 state = await ensureActiveAccess(state);
             }
             if (action === 'first-use') {
-                if (state?.kind === 'connected') return await connectedStatus(state);
+                if (state?.kind === 'connected') {
+                    const connected = await connectedStatus(state);
+                    const opened = await Promise.resolve().then(() => open(employeeEntry)).catch(() => false);
+                    return opened ? connected : { ...connected, employeePageOpened: false,
+                        message: connected.message + '；未能打开员工入口，请在默认浏览器手动打开官网员工入口。' };
+                }
                 if (state?.kind === 'pending') await store.clear();
                 return await connectInBrowser();
             }

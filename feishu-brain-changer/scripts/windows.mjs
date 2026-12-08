@@ -111,7 +111,7 @@ export function openBrowser(url) {
     }
 }
 
-const approvalCenter = 'https://hongtun-employee-pilot.1045977635.workers.dev/codex';
+const employeeEntry = 'https://hongtun-employee-pilot.1045977635.workers.dev/employee/';
 
 export async function listenForCallback(state, timeoutMs = 120_000) {
     let port;
@@ -143,14 +143,12 @@ export async function listenForCallback(state, timeoutMs = 120_000) {
         if (denied) {
             response.writeHead(200).end('本次飞书授权已取消。');
         } else {
-            finishPage = ({ connected, centerOpened } = {}) => {
+            finishPage = ({ connected } = {}) => {
                 response.setHeader('Content-Type', 'text/html; charset=utf-8');
                 response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
-                const next = connected && !centerOpened
-                    ? `location.replace(${JSON.stringify(approvalCenter)});`
-                    : connected ? 'window.close();' : '';
+                const next = connected ? `location.replace(${JSON.stringify(employeeEntry)});` : '';
                 const message = connected ? '飞书验证已通过。' : '连接尚未验证成功，请返回豆包工作查看结果。';
-                const link = connected ? `<p><a href="${approvalCenter}">打开员工入口 · API 连接审批</a></p>` : '';
+                const link = connected ? `<p><a href="${employeeEntry}">进入员工入口</a></p>` : '';
                 response.writeHead(200).end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>鸿豚飞书授权</title><p>${message}</p>${link}<script>history.replaceState(null,"","/callback");${next}</script></html>`);
                 finishPage = undefined;
             };
