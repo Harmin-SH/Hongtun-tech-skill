@@ -2,7 +2,7 @@
 name: feishu-brain-changer
 description: 在豆包工作、Codex 与支持本机命令的 WorkBuddy 中，通过鸿豚正式官网飞书 API 读取资料、生成或编辑办公内容；安装后连接员工本人账号。仅使用 API 通道。
 metadata:
-  version: "1.7.8"
+  version: "1.7.9"
 ---
 
 # Feishu Brain Changer
@@ -20,6 +20,8 @@ metadata:
 仅当远程端点已核实为 https://www.hongtun-tech.com/mcp 且用户明确继续使用已有 `hongtun-cloud` 远程 MCP，Codex 可调用 `feishu_whoami` 后使用 `feishu_read`、`feishu_edit` 等；此连接与包内客户端分别授权，不得用一端成功推定另一端已连接，也不得合并两个账号的结果。该连接需要授权时，立即发起宿主提供的 MCP 登录，不停在文字提示；宿主不提供登录启动能力时如实说明。原生 MCP 的授权成功页由宿主控制，不能承诺自动收起；新安装默认采用上述包内连接流程，不另行配置或启动原生 MCP 登录。写入结果不明时提示员工本人核对。报告完成时注明实际使用的 API 工具或命令，并附返回的资源链接或状态。
 
 ## 安装完成立即连接
+
+每次调用安装脚本或客户端时，仅在本次子进程中按实际宿主设置环境变量 `HONGTUN_SKILL_HOST`（Codex 用 `codex`，豆包工作用 `doubao`，WorkBuddy 用 `workbuddy`），不可全局设置。无法判断时留空。不同宿主独立保存授权，首次升级到 1.7.9 后需要分别登录。旧连接显示为来源未识别，可由本人在连接状态页断开。
 
 收到安装或升级此包的指令后，先将完整 Skill 安装到当前宿主的技能目录并核对文件，随即从已安装目录运行 `node scripts/client.mjs first-use`，不要停在“下次可用”或等待第一次业务请求。复制或解压 ZIP 本身没有通用自动执行钩子，由安装本包的智能体完成此步骤。需要 Node.js 22 或更新版本、Windows 本地电脑模式和本人 Windows 账号；宿主没有本机执行能力时如实说明，不能报告已自动登录。
 

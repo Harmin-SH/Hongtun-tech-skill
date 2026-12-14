@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { listenForCallback, makePrivateStore, openBrowser, showPopup, withConnectionLock } from './windows.mjs';
+import { skillHost, listenForCallback, makePrivateStore, openBrowser, showPopup, withConnectionLock } from './windows.mjs';
 
 const origin = 'https://www.hongtun-tech.com';
 const employeeEntry = origin + '/employee/';
@@ -81,6 +81,7 @@ export function makeTransport({ fetcher = fetch } = {}) {
                 signal: AbortSignal.timeout(12_000),
                 headers: {
                     Accept: 'application/json',
+                    ...(route === '/api/doubao/pair/start' ? { 'X-Hongtun-Skill-Host': skillHost } : {}),
                     ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
                     ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
                 },

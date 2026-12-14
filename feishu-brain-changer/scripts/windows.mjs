@@ -7,9 +7,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+export function identifyHost(env, directory) {
+    const explicit = env.HONGTUN_SKILL_HOST;
+    if (['codex', 'doubao', 'workbuddy'].includes(explicit)) return explicit;
+    if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return 'codex';
+    const segments = directory.toLowerCase().split(/[\\/]/);
+    if (segments.includes('.codex') || (env.CODEX_HOME && directory.toLowerCase().startsWith(path.resolve(env.CODEX_HOME).toLowerCase() + path.sep))) return 'codex';
+    if (segments.some(part => /^\.?doubao(?:[-_ ]?work)?$/.test(part) || part === '豆包工作')) return 'doubao';
+    if (segments.some(part => /^\.?workbuddy$/.test(part))) return 'workbuddy';
+    return 'unknown';
+}
+export const skillHost = identifyHost(process.env, import.meta.dirname);
 const stateDir = path.join(
     process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
-    'Hongtun', 'DoubaoCloudProduction',
+    'Hongtun', 'DoubaoCloudProduction', skillHost,
 );
 const powershell = path.join(
     process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe',
