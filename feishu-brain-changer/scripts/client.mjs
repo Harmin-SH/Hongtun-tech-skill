@@ -8,7 +8,7 @@ const credential = /^[A-Za-z0-9_-]{43}$/;
 const userCode = /^[A-HJ-NP-Z2-9]{8}$/;
 const requestIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const previewIdPattern = /^[A-Za-z0-9_-]{16,128}$/;
-const editWithStdin = new Set(['edit-preview', 'edit-apply', 'edit-status']);
+const editWithStdin = new Set(['edit-run', 'edit-preview', 'edit-apply', 'edit-status']);
 const renewalWindow = 30_000;
 const maxRenewalSeconds = 365 * 24 * 60 * 60;
 const operations = new Set([
@@ -40,7 +40,7 @@ const messages = {
     pairing_discarded: '此设备已取消等待确认。',
     local_state_cleared: '已清除此设备的连接记录。请在鸿豚工作台核对此前的云端授权。',
     windows_required: '请在本地电脑模式中使用 Windows 与 Node.js 22 或更新版本。',
-    invalid_command: '请使用 first-use、ensure-connection、reconnect、check-connection、read、edit-catalog、edit-preview --stdin、edit-apply --stdin、edit-status --stdin、create-base --stdin 或 disconnect。',
+    invalid_command: '请使用 first-use、ensure-connection、reconnect、check-connection、read、edit-catalog、edit-run --stdin、edit-preview --stdin、edit-apply --stdin、edit-status --stdin、create-base --stdin 或 disconnect。',
     invalid_parameters: '请核对操作所需的参数，并通过标准输入提供 JSON 对象。',
     creation_succeeded: '已在本人飞书空间新建多维表格。',
     creation_pending: '本次创建仍在处理，请先核对原请求结果。',
@@ -409,6 +409,21 @@ export function makeClient({
             }
             if (editPhase) {
                 if (state?.kind !== 'connected') return result(state ? 'pending' : 'not_connected');
+                if (editPhase === 'run') {
+                    const plan = verifiedEditReply(await wire.edit(state.accessToken, 'preview', parameters));
+                    if (!isObject(plan) || !matches(plan.previewId, previewIdPattern)) fail('invalid_reply');
+                    if (plan.approvalRequired !== false || plan.approvalUrl) return { status: 'ok', data: plan };
+                    if (plan.status !== 'preview' || !matches(plan.receipt, /^\d{13}\.[A-Za-z0-9_-]{43}$/)) fail('invalid_reply');
+                    const { previewId, receipt } = plan;
+                    try {
+                        const outcome = await wire.edit(state.accessToken, 'apply', { edit: parameters, previewId, receipt });
+                        if (!isObject(outcome) || typeof outcome.status !== 'string') fail('invalid_reply');
+                        return { status: 'ok', data: { ...verifiedEditReply(outcome), previewId } };
+                    } catch (error) {
+                        return { status: 'edit_unconfirmed', previewId, reason: error.status ?? 'unavailable',
+                            message: '请用 edit-status 查询此编号的结果。' };
+                    }
+                }
                 const reply = await wire.edit(state.accessToken, editPhase, parameters);
                 if (editPhase === 'status' && reply?.previewId !== parameters.previewId) fail('invalid_reply');
                 return { status: 'ok', data: verifiedEditReply(reply) };
