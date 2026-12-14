@@ -2,7 +2,7 @@
 name: feishu-brain-changer
 description: 在豆包工作、Codex 与支持本机命令的 WorkBuddy 中，通过鸿豚正式官网飞书 API 读取资料、生成或编辑办公内容；安装后连接员工本人账号。仅使用 API 通道。
 metadata:
-  version: "1.7.9"
+  version: "1.8.0"
 ---
 
 # Feishu Brain Changer
@@ -23,9 +23,9 @@ metadata:
 
 每次调用安装脚本或客户端时，仅在本次子进程中按实际宿主设置环境变量 `HONGTUN_SKILL_HOST`（Codex 用 `codex`，豆包工作用 `doubao`，WorkBuddy 用 `workbuddy`），不可全局设置。无法判断时留空。不同宿主独立保存授权，首次升级到 1.7.9 后需要分别登录。旧连接显示为来源未识别，可由本人在连接状态页断开。
 
-收到安装或升级此包的指令后，先将完整 Skill 安装到当前宿主的技能目录并核对文件，随即从已安装目录运行 `node scripts/client.mjs first-use`，不要停在“下次可用”或等待第一次业务请求。复制或解压 ZIP 本身没有通用自动执行钩子，由安装本包的智能体完成此步骤。需要 Node.js 22 或更新版本、Windows 本地电脑模式和本人 Windows 账号；宿主没有本机执行能力时如实说明，不能报告已自动登录。
+在 Windows Codex 中收到“安装鸿豚飞书 Skill，并连接我的飞书账号”或升级请求时，从可信发行包根目录执行一次 `.\scripts\setup.cmd`，等待脚本完成，不再额外调用 first-use。脚本检查运行环境，必要时校验并缓存用户专用 Node.js，配置主技能和八个鸿豚专业技能，随后自动引导官网扫码。安装与连接分别报告，只有客户端核验成功才报告连接成功。禁止代扫码、代批准或修改系统执行策略。仅解压不会自动运行。
 
-Codex 也可在解压后执行 `node scripts/install.mjs`，默认安装到 `$CODEX_HOME/skills/feishu-brain-changer`（未设置时为本人 `.codex/skills`）。其他宿主先使用自身安装功能；若已知道它的安装位置，脚本可接受 `--destination`，该参数须为含 `feishu-brain-changer` 的完整目标目录，而非 `skills` 父目录。脚本只更新本包六个文件，不修改 MCP 配置、已有凭据或其他 Skill。宿主已安装完整包时直接执行首次连接，无需再次复制。
+后续命令中的 node 如不可用或低于 22，使用安装时的 `%LOCALAPPDATA%\Hongtun\runtime\v24.24.0-x64\node.exe`，ARM64 用 arm64 替换 x64。其他宿主在其完整技能目录设置正确的宿主标识后运行 `node scripts/client.mjs first-use`，无需修改 MCP 或安装其他 Lark 工具。按需读取 references/modules.json 中对应的场景流程，所有操作复用下方通道与审批规则。
 
 - `first-use` 只打开一个登录标签。新版服务先显示鸿豚官网员工登录界面，由本人点击登录并完成飞书扫码；验证和加密保存成功后，同一标签回到固定 `https://www.hongtun-tech.com/employee/`。不另开审批中心或连接管理页，不带查询参数或页面锚点，不再自动跳转到项目、API 或其他页面。老服务未返回官网登录入口时兼容原飞书授权入口，成功后仍仅回到员工入口。浏览器须在同一台电脑上打开，手机可以扫码。
 - 若已有有效连接，`first-use` 核对身份后只打开员工入口，不强制撤销或重新授权；后续普通读写和连接检查不打开网页。只管理本次流程，不关闭用户原有标签。无需借助浏览器自动化关闭网页：登录、回调和员工入口共用一个标签。取消、超时、保存失败时保留明确错误，不显示连接成功；若浏览器未自动返回，成功页提供同一个员工入口链接。
