@@ -158,7 +158,7 @@ export async function listenForCallback(state, timeoutMs = 120_000) {
                 response.setHeader('Content-Type', 'text/html; charset=utf-8');
                 response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
                 const next = connected ? `location.replace(${JSON.stringify(employeeEntry)});` : '';
-                const message = connected ? '飞书验证已通过。' : '连接尚未验证成功，请返回豆包工作查看结果。';
+                const message = connected ? '飞书验证已通过。' : '连接尚未验证成功，请返回助手查看结果。';
                 const link = connected ? `<p><a href="${employeeEntry}">进入员工入口</a></p>` : '';
                 response.writeHead(200).end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>鸿豚飞书授权</title><p>${message}</p>${link}<script>history.replaceState(null,"","/callback");${next}</script></html>`);
                 finishPage = undefined;

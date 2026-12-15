@@ -1,18 +1,17 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import {files, replaceFiles} from './update.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const files = ['SKILL.md', 'scripts/client.mjs', 'scripts/windows.mjs', 'scripts/install.mjs',
-    'references/edit-and-share.md', 'references/feishu-app-scopes.json'];
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
 
 function runClient(clientPath) {
     return new Promise((resolve, reject) => {
         const child = spawn(process.execPath, [clientPath, 'first-use'], {
             stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+            env: { ...process.env, HONGTUN_SKILL_HOST: process.env.HONGTUN_SKILL_HOST || 'codex' },
         });
         let output = '';
         child.stdout.setEncoding('utf8');
@@ -42,17 +41,40 @@ async function main() {
     }
     const codexRoot = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
     const targetRoot = path.resolve(args[1] || path.join(codexRoot, 'skills', 'feishu-brain-changer'));
+    const modules = JSON.parse(await readFile(path.join(sourceRoot, 'references/modules.json'), 'utf8'));
+    const host = process.env.HONGTUN_SKILL_HOST || 'codex';
+    const extras = [];
+    if (host === 'codex') {
+        for (const key of ['base','calendar','doc','im','task','wiki','minutes','contact']) {
+            const [title] = modules[key];
+            const name = 'hongtun-feishu-' + key;
+            const directory = path.join(path.dirname(targetRoot), name);
+            const file = path.join(directory, 'SKILL.md');
+            const previous = await readFile(file, 'utf8').catch(e => {
+                if (e.code !== 'ENOENT') throw e;
+                return null;
+            });
+            const marker = '<!-- hongtun-managed:' + name + ' -->';
+            if (previous !== null && !previous.includes(marker)) throw new Error('已有同名自定义技能，已停止安装以免覆盖：' + name);
+            const content = [
+                '---', 'name: ' + name, 'description: 使用鸿豚员工本人授权处理飞书' + title + '。', '---', marker,
+                '# 鸿豚飞书' + title, '',
+                '先读 ../feishu-brain-changer/SKILL.md。连接或检查飞书必须使用主技能；办理业务时按需读取主技能 references/modules.json 的 ' + key + ' 项。写入用主技能 edit-execute，新建文档和多维表格按主技能的共享规则执行，不扩大已有文件权限。', '',
+            ].join('\n');
+            if (previous !== content) extras.push({ directory, file, content });
+        }
+    }
     // Validate the complete package before changing any installed files.
     const contents = await Promise.all(files.map(file => readFile(path.join(sourceRoot, file))));
-    for (const [index, relative] of files.entries()) {
-        const target = path.join(targetRoot, relative);
-        if (path.resolve(sourceRoot).toLowerCase() !== targetRoot.toLowerCase()) {
-            await mkdir(path.dirname(target), { recursive: true });
-            await writeFile(target, contents[index]);
-        }
-        const hash = value => createHash('sha256').update(value).digest('hex');
-        if (hash(await readFile(target)) !== hash(contents[index])) throw new Error('安装文件核对失败，请重新安装。');
+    if (path.resolve(sourceRoot).toLowerCase() !== targetRoot.toLowerCase()) {
+        await replaceFiles(targetRoot,Object.fromEntries(files.map((name,i)=>[name,contents[i]])));
     }
+    await Promise.all(extras.map(async ({ directory, file, content }) => {
+        await mkdir(directory, { recursive: true });
+        await writeFile(file, content);
+        if (await readFile(file, 'utf8') !== content) throw new Error('专业模块安装校验未通过。');
+    }));
+    if (extras.length) process.stdout.write('已配置 8 个鸿豚飞书专业技能。\n');
     process.stdout.write('Skill 已安装并核对，正在打开鸿豚官网登录。请本人完成飞书扫码授权。\n');
     const connection = await runClient(path.join(targetRoot, 'scripts', 'client.mjs'));
     if (typeof connection.message === 'string') process.stdout.write(connection.message + '\n');
