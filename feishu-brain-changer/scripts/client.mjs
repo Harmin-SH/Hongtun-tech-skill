@@ -39,6 +39,7 @@ const messages = {
     session_expired: '员工入口的鸿豚飞书连接已到期或失效，请使用原授权的员工账号重新扫码。',
     renewal_unconfirmed: '飞书续期结果未确认。请重新打开本人授权页完成连接；勿重复续期或重放写入。',
     unavailable: '暂时无法访问鸿豚云端服务，请稍后重试。',
+    network_unreachable: '当前环境无法连接鸿豚官网，请检查联网权限和域名解析。',
     not_enabled: '鸿豚正式官网的此项接口未开放或路径不可用，请联系管理员核对服务配置。',
     invalid_reply: '云端服务返回了无法识别的结果，请稍后重试。',
     permission_denied: '当前连接的权限不足或飞书已拒绝此次访问。',
@@ -100,7 +101,12 @@ export function makeTransport({ fetcher = fetch } = {}) {
                 },
                 ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
             });
-        } catch {
+        } catch (error) {
+            const { code, syscall } = error?.cause ?? {};
+            if (['ENOTFOUND', 'EAI_AGAIN'].includes(code)
+                || (syscall === 'connect' && ['ENETUNREACH', 'EACCES', 'EPERM'].includes(code))) {
+                fail('network_unreachable');
+            }
             fail('unavailable');
         }
         if (response.status === 400 && route === '/api/doubao/read') fail('invalid_parameters');
@@ -306,6 +312,11 @@ export function makeClient({
             return renewed;
         } catch (error) {
             if (error.status === 'session_expired') throw error;
+            // DNS or connect failed before the request could reach the renewal endpoint.
+            if (error.status === 'network_unreachable') {
+                await store.save(state);
+                throw error;
+            }
             fail('renewal_unconfirmed');
         }
     }

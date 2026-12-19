@@ -316,6 +316,38 @@ test('legacy polling still clears its own denied or expired pending state', asyn
     }
 });
 
+test('restricted network preserves an existing Codex connection without launching OAuth', async () => {
+    for (const code of ['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EACCES', 'EPERM']) {
+        const client = testClient({
+            initialState: activeConnection(),
+            open: () => assert.fail('unexpected OAuth'),
+            fetcher: async () => { throw new TypeError('fetch failed', { cause: { code, syscall: 'connect' } }); },
+        });
+        await assert.rejects(client.run({ action: 'ensure-connection' }), { status: 'network_unreachable' });
+        assert.deepEqual(client.state(), activeConnection());
+    }
+});
+
+test('DNS failure before renewal keeps the session usable on the next explicit connection', async () => {
+    const initialState = renewableConnection(5_000);
+    const calls = [];
+    const client = testClient({
+        initialState,
+        open: () => assert.fail('unexpected OAuth'),
+        fetcher: async url => {
+            calls.push(url);
+            if (calls.length === 1) throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } });
+            if (url === renewPath) return reply(renewed());
+            return reply({ status: 'connected', identity: { name: '虚构员工' } });
+        },
+    });
+    await assert.rejects(client.run({ action: 'ensure-connection' }), { status: 'network_unreachable' });
+    assert.deepEqual(client.state(), initialState);
+    assert.deepEqual(calls, [renewPath]);
+    assert.equal((await client.run({ action: 'ensure-connection' })).status, 'connected');
+    assert.deepEqual(calls, [renewPath, renewPath, origin + '/api/doubao/status']);
+});
+
 test('network, rate and permission failures do not masquerade as an expired connection', async () => {
     for (const status of [403, 429, 503]) {
         let calls = 0;

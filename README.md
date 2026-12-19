@@ -1,4 +1,4 @@
-# 鸿豚飞书 Skill 1.8.3
+# 鸿豚飞书 Skill 1.8.5
 
 在 Windows 本机使用 Codex、豆包工作或 WorkBuddy 连接本人飞书。业务请求发往鸿豚官网。这个仓库独立维护客户端和安装包。
 
@@ -6,9 +6,13 @@
 
 ## 员工安装
 
-1. 下载 [标准包](./feishu-brain-changer-1.8.3.zip)，作为附件交给支持本机命令的智能体，发送“安装鸿豚飞书 Skill，并连接我的飞书账号。”
+1. 下载 [标准包](./feishu-brain-changer-1.8.5.zip)，作为附件交给支持本机命令的智能体，发送“安装鸿豚飞书 Skill，并连接我的飞书账号。”
 2. 在鸿豚官网使用本人账号扫码。发送“检查飞书连接”核对当前身份。
-3. 如需预装，管理员可将 [Codex 引导包](./hongtun-codex-onboarding-1.8.3.zip) 中的 hongtun-feishu-setup 目录放在用户的 .agents/skills 目录下，重新加载 Codex。两种安装方式任选一种。
+3. 如需预装，管理员可将 [Codex 引导包](./hongtun-codex-onboarding-1.8.5.zip) 中的 hongtun-feishu-setup 目录放在用户的 .agents/skills 目录下，重新加载 Codex。两种安装方式任选一种。
+
+## Codex 新对话连接
+
+在同一 Windows 账号下打开新对话，发送“连接飞书”即可核验现有授权。若 Codex 提示需要联网权限，请允许客户端访问鸿豚官网。遇到域名解析错误时，恢复网络后再发送“连接飞书”。若续期请求已发出且结果未知，请按客户端提示重新扫码。
 
 ## 从官网版迁移
 

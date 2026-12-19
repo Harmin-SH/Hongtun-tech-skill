@@ -2,12 +2,16 @@
 name: feishu-brain-changer
 description: 鸿豚员工的飞书入口。用户说“连接飞书”“检查飞书连接”“飞书连上了吗”“登录飞书”“重新授权飞书”“切换飞书账号”“断开飞书”或同义表达时，必须优先调用本技能。支持豆包工作、Codex、WorkBuddy 等宿主查询本人聊天、妙记、文档、任务、日历、知识库和多维表格，生成飞书成品。
 metadata:
-  version: "1.8.3"
+  version: "1.8.5"
 ---
 
 # 鸿豚飞书
 
 ## 连接
+
+Codex 新对话沿用当前 Windows 用户的 Codex 连接。使用本技能安装目录作为工作目录，执行 `node scripts/client.mjs ensure-connection`，只查状态时用 `check-connection`。Windows 客户端会从安装路径识别 Codex，连接状态按宿主保存。换对话无需重新安装或执行 reconnect。
+
+客户端需要访问 www.hongtun-tech.com、当前用户的加密存储，首次授权还要打开浏览器并接收本机回调。在网络受限的 Codex 环境中，首次调用就通过宿主的授权机制申请联网和本机执行权限（支持时使用 require_escalated），经允许后执行。若受限环境在解析域名时失败，按宿主规则申请权限后仅重试一次连接检查。授权被拒、用户取消或扫码超时即停止。网络错误时保留连接，禁止自动重放写操作。
 
 在本技能根目录调用 `node scripts/client.mjs <命令>`。Windows 本机执行，Node 22+。只在当前子进程按宿主设置 `HONGTUN_SKILL_HOST` 为 `codex`、`doubao` 或 `workbuddy`，未知时留空。每次客户端启动并行检查 Harmin-SH/Hongtun-tech-skill 主分支的正式版，升级后下次调用生效。禁止另行安装 Lark 工具或重复查询版本。
 
