@@ -1,6 +1,7 @@
 {
   "scopes": {
     "tenant": [
+      "bitable:app:readonly",
       "docs:permission.member:update",
       "im:message:send_as_bot",
       "minutes:minutes:readonly"
@@ -25,8 +26,12 @@
       "calendar:calendar:read",
       "calendar:calendar:update",
       "contact:contact.base:readonly",
+      "contact:department.base:readonly",
       "contact:user.base:readonly",
+      "contact:user.department:readonly",
       "contact:user.employee:readonly",
+      "contact:user.employee_number:read",
+      "contact:user.phone:readonly",
       "docs:document.media:upload",
       "docs:permission.setting:write_only",
       "docx:document.block:convert",

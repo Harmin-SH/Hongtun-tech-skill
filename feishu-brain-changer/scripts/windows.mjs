@@ -110,15 +110,51 @@ export async function withConnectionLock(run, fail) {
     }
 }
 
-export function openBrowser(url) {
+// Pass the validated URL on stdin. Never copy exception messages (which can
+// include the pairing URL) into the client output.
+const startBrowser = `
+try {
+    [void][Diagnostics.Process]::Start($s)
+    [Console]::Write('opened')
+} catch {
+    $cause = $_.Exception.GetBaseException()
+    if ($cause -is [ComponentModel.Win32Exception]) {
+        [Console]::Write([string]$cause.NativeErrorCode)
+    } elseif ($cause -is [UnauthorizedAccessException] -or $cause -is [Security.SecurityException]) {
+        [Console]::Write('5')
+    }
+}`;
+const defaultBrowser = readInput + `
+$s = New-Object Diagnostics.ProcessStartInfo
+$s.UseShellExecute = $true
+$s.FileName = $inputText
+` + startBrowser;
+const systemEdge = readInput + String.raw`
+$s = New-Object Diagnostics.ProcessStartInfo
+$s.UseShellExecute = $false
+foreach ($folder in 'ProgramFilesX86','ProgramFiles') {
+    $root = [Environment]::GetFolderPath($folder)
+    if (!$root) { continue }
+    $exe = [IO.Path]::Combine($root, 'Microsoft\Edge\Application\msedge.exe')
+    if ([IO.File]::Exists($exe)) { $s.FileName = $exe; break }
+}
+if (!$s.FileName) { exit 1 }
+$s.Arguments = $inputText
+` + startBrowser;
+
+export function openBrowser(url, run = systemCommand) {
     try {
-        systemCommand(
-            readInput + '$s=New-Object Diagnostics.ProcessStartInfo; $s.UseShellExecute=$true; $s.FileName=$inputText; [void][Diagnostics.Process]::Start($s)',
-            url,
-        );
-        return true;
-    } catch {
-        return false;
+        let outcome = run(defaultBrowser, url);
+        // Only a missing executable/path or HTTPS association proves the
+        // default browser didn't start. Don't retry a denial or a timeout.
+        if (['2', '3', '1155'].includes(outcome)) outcome = run(systemEdge, url);
+        if (['5', '740', '1260', '1314'].includes(outcome)) return 'browser_permission_required';
+        if (['1460', '258'].includes(outcome)) return 'browser_timeout';
+        return outcome === 'opened' ? 'opened' : 'browser_unavailable';
+    } catch (error) {
+        if (['EACCES', 'EPERM'].includes(error?.code)) return 'browser_permission_required';
+        if (error?.code === 'ETIMEDOUT') return 'browser_timeout';
+        return 'browser_unavailable';
     }
 }
 
@@ -175,10 +211,15 @@ export async function listenForCallback(state, timeoutMs = 120_000) {
     } catch {
         return null;
     }
-    const timeout = setTimeout(() => settle(null), timeoutMs);
+    let timeout;
     return {
         port,
-        wait: () => result,
+        wait(remainingMs = timeoutMs) {
+            // Pair creation and starting Windows must not eat into scan time.
+            // The server's remaining pairing lifetime is still an upper bound.
+            timeout ??= setTimeout(() => settle(null), Math.min(timeoutMs, remainingMs));
+            return result;
+        },
         complete: status => finishPage?.(status),
         async close() {
             clearTimeout(timeout);

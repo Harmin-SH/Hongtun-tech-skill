@@ -1064,3 +1064,100 @@ test('direct creation uses public link editing by default, honors narrower scope
     await assert.rejects(client.run({action:'edit-execute',parameters:{operation:'doc.create',changes:{title:'test',sharing:'private'}}}));
     assert.deepEqual(seen,['anyone_editable','anyone_editable',undefined,'tenant_editable',undefined,undefined,undefined]);
 });
+
+async function simulateReconnect(open, callbackResult) {
+    const events = [];
+    let callbackState;
+    const client = testClient({
+        initialState: activeConnection(),
+        listen: async state => {
+            callbackState = state;
+            events.push('listen');
+            return {
+                port: loopbackPort,
+                wait: async () => { events.push('wait'); return callbackResult; },
+                complete: result => events.push(result),
+                close: async () => { events.push('close'); },
+            };
+        },
+        open: async url => {
+            events.push(url);
+            return open(url);
+        },
+        fetcher: async (url, request) => {
+            events.push(url.slice(origin.length));
+            if (url === origin + '/api/doubao/pair/start') {
+                assert.deepEqual(JSON.parse(request.body), { loopbackPort, callbackState });
+                return reply({ ...start, employeeUri });
+            }
+            if (url === origin + '/api/doubao/pair/token') {
+                assert.deepEqual(JSON.parse(request.body), { deviceCode, callbackCode });
+                return reply(renewed());
+            }
+            assert.equal(url, origin + '/api/doubao/status');
+            assert.equal(request.headers.Authorization, 'Bearer ' + nextAccessToken);
+            return reply({ status: 'connected', identity: { name: '本人' } });
+        },
+    });
+    const response = await client.run({ action: 'reconnect' });
+    for (const secret of [pairingCode, employeeUri, verificationUri, deviceCode, callbackState, callbackCode,
+        accessToken, nextAccessToken, nextRenewalToken]) {
+        assert.equal(JSON.stringify(response).includes(secret), false);
+    }
+    return { response, events, state: client.state() };
+}
+
+const launchEvents = ['listen', '/api/doubao/pair/start', employeeUri];
+const verifiedEvents = [...launchEvents, 'wait', '/api/doubao/pair/token', '/api/doubao/status', { connected: true }, 'close'];
+
+test('reconnect stops immediately on browser permission failure and retains the old connection', async () => {
+    const { response, events, state } = await simulateReconnect(() => Promise.resolve('browser_permission_required'));
+    assert.equal(response.status, 'browser_permission_required');
+    assert.deepEqual(events, [...launchEvents, 'close']);
+    assert.deepEqual(state, activeConnection());
+});
+
+test('reconnect accepts one valid callback after browser launch times out', async () => {
+    const { response, events, state } = await simulateReconnect(() => 'browser_timeout', { code: callbackCode });
+    assert.equal(response.status, 'connected');
+    assert.deepEqual(events, verifiedEvents);
+    assert.equal(state.accessToken, nextAccessToken);
+});
+
+test('reconnect reports the browser timeout if no callback arrives and retains the old connection', async () => {
+    const { response, events, state } = await simulateReconnect(() => 'browser_timeout', null);
+    assert.equal(response.status, 'browser_timeout');
+    assert.deepEqual(events, [...launchEvents, 'wait', 'close']);
+    assert.deepEqual(state, activeConnection());
+});
+
+test('a missing HTTPS association uses the same pairing URL for the browser fallback', async () => {
+    const { openBrowser } = await import('../scripts/windows.mjs');
+    const urls = [];
+    const { response, events } = await simulateReconnect(url => openBrowser(url, (_, input) => {
+        urls.push(input);
+        return urls.length === 1 ? '1155' : 'opened';
+    }), { code: callbackCode });
+    assert.equal(response.status, 'connected');
+    assert.deepEqual(urls, [employeeUri, employeeUri]);
+    assert.deepEqual(events, verifiedEvents);
+});
+
+test('the scan wait is bounded by the remaining pairing lifetime after browser launch', async () => {
+    for (const launchSeconds of [3, 5]) {
+        const waits = [];
+        const client = testClient({
+            initialState: activeConnection(),
+            fetcher: async () => reply({ ...start, expiresIn: 5 }),
+            open: () => { client.tick(launchSeconds); return 'opened'; },
+            listen: async () => ({
+                port: loopbackPort,
+                wait: async remaining => { waits.push(remaining); return null; },
+                close: async () => {},
+            }),
+        });
+        assert.equal((await client.run({ action: 'reconnect' })).status, 'callback_timeout');
+        assert.deepEqual(waits, launchSeconds === 3 ? [2000] : []);
+        assert.deepEqual(client.state(), activeConnection());
+    }
+});

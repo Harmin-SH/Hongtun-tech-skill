@@ -33,7 +33,9 @@ const messages = {
     pending: '请本人在浏览器扫码，核对一次性连接码并确认，然后检查连接。',
     callback_unavailable: '本机无法接收登录回调。请在支持本机命令的 Windows 环境重试。',
     callback_timeout: '等待飞书授权超时。请重新发起连接，并在两分钟内完成扫码授权。',
-    browser_unavailable: '未能打开本机浏览器。请检查默认浏览器后，重新发起连接。',
+    browser_unavailable: '未能打开本机浏览器。请检查 Windows 默认 HTTPS 浏览器及本机执行权限，然后重新连接飞书。',
+    browser_permission_required: 'Windows 或宿主限制了浏览器启动。请允许客户端在本机打开鸿豚官网并接收回调，再重新连接飞书。',
+    browser_timeout: '浏览器启动超时，未收到授权回调。请关闭旧授权页，检查默认浏览器后重新连接飞书。',
     denied: '此次授权已被拒绝。需要连接时可以重新发起。',
     expired: '连接码已过期，可以重新发起。',
     session_expired: '员工入口的鸿豚飞书连接已到期或失效，请使用原授权的员工账号重新扫码。',
@@ -376,16 +378,32 @@ export function makeClient({
         return verified;
     }
 
+    async function launch(url) {
+        try {
+            const outcome = await open(url);
+            if (typeof outcome !== 'string') return outcome ? 'opened' : 'browser_unavailable';
+            if (['opened', 'browser_timeout', 'browser_permission_required'].includes(outcome)) return outcome;
+        } catch {
+            // Do not include OS errors or pairing links in the public result.
+        }
+        return 'browser_unavailable';
+    }
+
     async function connectInBrowser() {
         const callbackState = randomBytes(32).toString('base64url');
         const callback = await listen(callbackState);
         if (!callback) return result('callback_unavailable');
         try {
             const pending = pairing(await wire.start({ loopbackPort: callback.port, callbackState }), now());
-            const opened = await Promise.resolve().then(() => open(pending.verificationUri)).catch(() => false);
-            if (!opened) return result('browser_unavailable');
-            const received = await callback.wait();
-            if (!received || pending.expiresAt <= now()) return result('callback_timeout');
+            const opened = await launch(pending.verificationUri);
+            if (opened !== 'opened' && opened !== 'browser_timeout') return result(opened);
+            // ShellExecute may have handed off to an existing window before
+            // timing out. Keep this callback alive without starting a second pair.
+            const remainingMs = pending.expiresAt - now();
+            if (remainingMs <= 0) return result('callback_timeout');
+            const received = await callback.wait(remainingMs);
+            if (!received) return result(opened === 'browser_timeout' ? opened : 'callback_timeout');
+            if (pending.expiresAt <= now()) return result('callback_timeout');
             if (received.denied) return result('denied');
             if (!matches(received.code, credential)) fail('invalid_reply');
             const connected = await saveConnection(await wire.token(pending.deviceCode, received.code), { preserveExisting: true });
@@ -416,8 +434,8 @@ export function makeClient({
         }
         if (requireEdit && connected.directExecution === false) return connectInBrowser();
         if (action !== 'first-use') return connected;
-        const opened = await Promise.resolve().then(() => open(employeeEntry)).catch(() => false);
-        return opened ? connected : { ...connected, employeePageOpened: false,
+        const opened = await launch(employeeEntry);
+        return opened === 'opened' ? connected : { ...connected, employeePageOpened: false,
             message: connected.message + '；未能打开员工入口，请在默认浏览器手动打开官网员工入口。' };
     }
 
@@ -522,7 +540,8 @@ export function parseCommand(args) {
         ['连接飞书','ensure-connection'], ['连接鸿豚飞书','ensure-connection'], ['登录飞书','ensure-connection'],
         ['绑定飞书','ensure-connection'], ['检查飞书连接','check-connection'], ['检查飞书连接状态','check-connection'],
         ['飞书连接状态','check-connection'], ['飞书连上了吗','check-connection'], ['检查飞书是否连接','check-connection'],
-        ['重新连接飞书','reconnect'], ['重新授权飞书','reconnect'], ['断开飞书连接','disconnect']
+        ['重新连接飞书','reconnect'], ['重新授权飞书','reconnect'], ['重新发起飞书连接','reconnect'],
+        ['重新连接鸿豚飞书','reconnect'], ['切换飞书账号','reconnect'], ['断开飞书连接','disconnect']
     ]);
     const [input, ...rest] = args;
     const action = aliases.get(input?.replace(/[\s？?！!。]/g,'').replace(/^(?:请)?(?:帮我)?/,'')) ?? input;
@@ -573,6 +592,8 @@ async function main() {
         if (command.stdin) command.parameters = await readParameters(process.stdin, command.action === 'edit-execute');
         const run = makeClient({ store: makePrivateStore(fail, validateState) });
         output = await withConnectionLock(() => run(command), fail);
+        if (['first-use', 'ensure-connection', 'reconnect'].includes(command.action)
+            && output.status !== 'connected') process.exitCode = 1;
     } catch (error) {
         output = publicError(error);
         process.exitCode = 1;
